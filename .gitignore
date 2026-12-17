@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+cdk.out/
+node_modules/
+data/guardrail.json
+data/embeddings.json
+data/live_embeddings.json
+data/tmdb_runtimes.json
+output/
+infra/outputs.json
+frontend/config.js
+*.zip
+.amplify_app_id
+.site_url

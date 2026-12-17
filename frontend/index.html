@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BingeBot: what should I watch tonight?</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #14101f; color: #f3eefc; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 16px; }
+  textarea, select, button { width: 100%; font-size: 1rem; padding: 12px; border-radius: 10px; border: 0; box-sizing: border-box; margin-bottom: 10px; }
+  textarea { background: #231b38; color: inherit; min-height: 90px; }
+  select { background: #231b38; color: inherit; }
+  button { background: #ff4f81; color: white; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  .card { background: #231b38; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 4px; } .meta { opacity: .7; font-size: .85rem; margin-bottom: 8px; }
+  .card button { background: #4a3d73; width: auto; padding: 8px 14px; margin: 8px 0 0; }
+  .poster { position: relative; margin-top: 10px; } .poster img { width: 100%; border-radius: 10px; }
+  .poster span { position: absolute; top: 5%; left: 0; right: 0; text-align: center; font-size: 1.8rem;
+                 font-weight: 800; text-shadow: 0 2px 6px #000; padding: 0 12px; }
+  .note { font-style: italic; margin: 12px 0; } .err { color: #ff9aa2; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BingeBot: what should I watch tonight?</h1>
+  <textarea id="msg" maxlength="500" placeholder="exam week, brain fried, want something light under 45 mins, Hindi or English"></textarea>
+  <select id="language">
+    <option value="any">Hindi or English</option>
+    <option value="hindi">Hindi</option>
+    <option value="english">English</option>
+  </select>
+  <select id="kind">
+    <option value="any">Shows and movies</option>
+    <option value="tv">TV shows</option>
+    <option value="movie">Movies</option>
+  </select>
+  <select id="persona">
+    <option value="critic">Film critic</option>
+    <option value="aunty">Your desi aunty</option>
+    <option value="roast">Roast my history</option>
+  </select>
+  <button id="go">Find my show</button>
+  <div id="out"></div>
+</main>
+<script src="config.js"></script>
+<script>
+const out = document.getElementById("out"), go = document.getElementById("go");
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+
+async function api(path, body) {
+  const r = await fetch(window.BINGEBOT_API + path, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "request failed");
+  return data;
+}
+
+go.onclick = async () => {
+  const message = document.getElementById("msg").value.trim();
+  if (!message) return;
+  go.disabled = true; go.textContent = "Thinking..."; out.replaceChildren();
+  try {
+    const d = await api("recommend", { message, persona: document.getElementById("persona").value, kind: document.getElementById("kind").value, language: document.getElementById("language").value });
+    if (d.blocked) { out.append(el("p", d.message, "note")); return; }
+    for (const p of d.picks) {
+      const card = el("div", null, "card");
+      card.append(el("h3", p.title), el("div", `${p.language} · ${p.episode_minutes} min${p.kind === "movie" ? "" : "/ep"} · ${p.platform} (sample)`, "meta"), el("div", p.why));
+      const btn = el("button", "Make poster");
+      const slot = el("div");
+      btn.onclick = async () => {
+        btn.disabled = true; btn.textContent = "Painting...";
+        try {
+          const img = await api("poster", { title: p.title });
+          const box = el("div", null, "poster"), im = new Image();
+          im.src = "data:image/png;base64," + img.image_base64;
+          box.append(im, el("span", p.title)); slot.replaceChildren(box); btn.remove();
+        } catch (e) { btn.disabled = false; btn.textContent = "Make poster"; slot.replaceChildren(el("div", e.message, "err")); }
+      };
+      card.append(btn, slot); out.append(card);
+    }
+    if (d.commentary) out.append(el("p", d.commentary, "note"));
+  } catch (e) { out.append(el("p", e.message, "err")); }
+  finally { go.disabled = false; go.textContent = "Find my show"; }
+};
+</script>
+</body>
+</html>
