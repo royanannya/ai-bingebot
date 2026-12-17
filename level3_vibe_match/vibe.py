@@ -12,10 +12,9 @@ from bingebot import catalogue, config, embeddings, tmdb
 
 def keyword_search(query, k, max_minutes=None, languages=None, kind=None):
     words = set(query.lower().split())
-    shows = catalogue.SHOWS
-    if config.live_tmdb():  # same live TMDB candidates the embedding search ranks
-        shows = tmdb.discover_candidates(languages, max_minutes, pages=config.LIVE_PAGES,
-                                         kinds=(kind,) if kind else ("tv", "movie"))
+    tmdb.require_key()  # same live TMDB candidates the embedding search ranks
+    shows = tmdb.discover_candidates(languages, max_minutes, pages=config.LIVE_PAGES,
+                                     kinds=(kind,) if kind else ("tv", "movie"))
     shows = [s for s in shows if not kind or catalogue.kind_of(s) == kind]
     shows = [s for s in shows if not languages or s["language"] in languages]
     shows = [s for s in shows if not max_minutes or (s.get("episode_minutes") or 0) <= max_minutes]
@@ -37,14 +36,15 @@ def main():
     ap.add_argument("--keyword", action="store_true", help="plain keyword matching for comparison")
     args = ap.parse_args()
 
-    if args.keyword:
-        results = keyword_search(args.query, args.k, args.max_minutes, args.lang, args.kind)
-    else:
-        if config.live_tmdb():
-            print("(searching TMDB live: Netflix India titles; new titles are embedded and cached)")
+    try:
+        if args.keyword:
+            results = keyword_search(args.query, args.k, args.max_minutes, args.lang, args.kind)
         else:
-            print("(first run embeds the catalogue and caches it in data/embeddings.json)")
-        results = embeddings.search(args.query, k=args.k, max_minutes=args.max_minutes, languages=args.lang, kind=args.kind)
+            print("(searching TMDB live: Netflix India titles)")
+            results = embeddings.search(args.query, k=args.k, max_minutes=args.max_minutes, languages=args.lang,
+                                        kind=args.kind, live_only=True)
+    except tmdb.TMDBError as e:
+        raise SystemExit(str(e))
     for score, s in results:
         minutes = f"{s['episode_minutes']} min" if s.get("episode_minutes") else "runtime n/a"
         print(f"{score:.3f}  {s['title']} [{s['language']}, {minutes}]  moods: {s['moods']}")

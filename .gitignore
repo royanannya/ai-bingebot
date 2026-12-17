@@ -12,3 +12,6 @@ frontend/config.js
 *.zip
 .amplify_app_id
 .site_url
+.env
+.DS_Store
+.vscode/

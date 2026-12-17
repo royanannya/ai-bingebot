@@ -1,10 +1,9 @@
-"""Level 6: AI with hands. A Strands agent that can call tools.
+"""Level 5: AI with hands. A Strands agent that can call tools.
 
-The tools read local sample data, so the lesson is about tool use, not about a live API.
-Swap the bodies for real API calls (for example TMDB) when you want live data.
+Every tool calls TMDB live (set TMDB_API_KEY). There is no local catalogue here.
 
-Run:  python -m level6_agent.agent "What's trending in India, and how long is an episode of the top one?"
-      python -m level6_agent.agent --kind movie --lang hindi "something light and short"
+Run:  python -m level5_agent.agent "What's trending in India, and how long is an episode of the top one?"
+      python -m level5_agent.agent --kind movie --lang hindi "something light and short"
 """
 import argparse
 
@@ -13,12 +12,11 @@ from strands.models import BedrockModel
 
 from bingebot import catalogue, config, embeddings, tmdb
 
-TRENDING_SAMPLE = ["Panchayat", "Scam 1992", "The Family Man", "Kota Factory", "Ted Lasso"]
 
 
 @tool
 def search_catalogue(query: str, max_minutes: int = 0, language: str = "", kind: str = "") -> str:
-    """Find shows and films on Netflix India by mood or meaning (live from TMDB when TMDB_API_KEY is set).
+    """Find shows and films on Netflix India by mood or meaning (live from TMDB).
 
     Args:
         query: What the viewer wants, e.g. "sad but hopeful".
@@ -26,42 +24,42 @@ def search_catalogue(query: str, max_minutes: int = 0, language: str = "", kind:
         language: Only this language (e.g. "Hindi"). Empty means any.
         kind: "tv" for series only, "movie" for films only. Empty means both.
     """
-    hits = embeddings.search(query, k=5, max_minutes=max_minutes or None,
-                             languages=[language] if language else None,
-                             kind=kind or None)
+    try:
+        hits = embeddings.search(query, k=5, max_minutes=max_minutes or None,
+                                 languages=[language] if language else None,
+                                 kind=kind or None, live_only=True)
+    except tmdb.TMDBError as e:
+        return f"TMDB lookup failed: {e}"
     return "\n".join(f"{s['title']} ({s['language']}, {s['episode_minutes']} min): {s['synopsis']}" for _, s in hits)
 
 
 @tool
 def where_to_watch(title: str) -> str:
-    """Say which streaming service carries a show in India (live from TMDB when TMDB_API_KEY is set).
+    """Say which streaming service carries a show in India (live from TMDB).
 
     Args:
-        title: Exact show title from the catalogue.
+        title: Exact show title as it appears on TMDB.
     """
-    if tmdb.available():
-        try:
-            found = tmdb.where_to_watch(title)
-        except tmdb.TMDBError as e:
-            return f"TMDB lookup failed: {e}"
-        if not found:
-            return f"'{title}' was not found on TMDB."
-        name, providers = found
-        where = ", ".join(providers) if providers else "no subscription service in India"
-        return f"{name}: {where} (TMDB/JustWatch)"
-    show = catalogue.find(title)
-    return f"{show['title']}: {show['platform']} (sample data)" if show else f"'{title}' is not in the catalogue."
+    try:
+        tmdb.require_key()
+        found = tmdb.where_to_watch(title)
+    except tmdb.TMDBError as e:
+        return f"TMDB lookup failed: {e}"
+    if not found:
+        return f"'{title}' was not found on TMDB."
+    name, providers = found
+    where = ", ".join(providers) if providers else "no subscription service in India"
+    return f"{name}: {where} (TMDB/JustWatch)"
 
 
 @tool
 def trending_in_india() -> str:
-    """List the most popular titles on Netflix India right now (live from TMDB when TMDB_API_KEY is set)."""
-    if tmdb.available():
-        try:
-            return "Popular on Netflix India (TMDB): " + ", ".join(tmdb.popular_on_netflix())
-        except tmdb.TMDBError as e:
-            return f"TMDB lookup failed: {e}"
-    return "Trending now (sample): " + ", ".join(TRENDING_SAMPLE)
+    """List the most popular titles on Netflix India right now (live from TMDB)."""
+    try:
+        tmdb.require_key()
+        return "Popular on Netflix India (TMDB): " + ", ".join(tmdb.popular_on_netflix())
+    except tmdb.TMDBError as e:
+        return f"TMDB lookup failed: {e}"
 
 
 @tool
@@ -69,9 +67,12 @@ def episode_runtime(title: str) -> str:
     """Say how long one episode of a show runs.
 
     Args:
-        title: Exact show title from the catalogue.
+        title: Exact show title as it appears on TMDB.
     """
-    show = catalogue.lookup(title)  # live TMDB lookup when TMDB_API_KEY is set
+    try:
+        show = tmdb.find_title(title)  # live TMDB lookup
+    except tmdb.TMDBError as e:
+        return f"TMDB lookup failed: {e}"
     if not show:
         return f"'{title}' was not found."
     unit = "minutes long" if show.get("kind") == "movie" else "minutes per episode"
@@ -79,7 +80,7 @@ def episode_runtime(title: str) -> str:
 
 
 SYSTEM = (
-    "You are BingeBot for students in India. Use your tools to answer. "
+    "You are BingeBot for viewers in India. Use your tools to answer. "
     "Never state a streaming platform, runtime or trending claim without calling a tool. "
     "Only recommend shows returned by search_catalogue or trending_in_india."
 )

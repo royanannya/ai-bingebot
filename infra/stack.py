@@ -21,7 +21,7 @@ class BingeBotStack(cdk.Stack):
         if os.environ.get("TMDB_API_KEY"):
             env["TMDB_API_KEY"] = os.environ["TMDB_API_KEY"]
         gr_file = ROOT / "data" / "guardrail.json"
-        if gr_file.exists():  # created in level 8
+        if gr_file.exists():  # created in level 7
             gr = json.loads(gr_file.read_text())
             env["BINGEBOT_GUARDRAIL_ID"] = gr["id"]
             env["BINGEBOT_GUARDRAIL_VERSION"] = gr["version"]

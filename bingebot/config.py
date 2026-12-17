@@ -13,8 +13,6 @@ REGION = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "us-e
 MODEL_ID = os.environ.get("BINGEBOT_MODEL_ID", "us.amazon.nova-lite-v1:0")
 EMBED_MODEL_ID = os.environ.get("BINGEBOT_EMBED_MODEL_ID", "amazon.titan-embed-text-v2:0")
 EMBED_DIMENSIONS = 512
-CANVAS_MODEL_ID = os.environ.get("BINGEBOT_CANVAS_MODEL_ID", "amazon.nova-canvas-v1:0")
-
 GUARDRAIL_FILE = DATA_DIR / "guardrail.json"
 # Pages of TMDB results per kind and language for each live search (20 titles per page).
 LIVE_PAGES = int(os.environ.get("BINGEBOT_LIVE_PAGES", "2"))

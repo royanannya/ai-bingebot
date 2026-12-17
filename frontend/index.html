@@ -5,85 +5,182 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BingeBot: what should I watch tonight?</title>
 <style>
-  :root { color-scheme: dark; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #14101f; color: #f3eefc; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 1.5rem; margin: 8px 0 16px; }
-  textarea, select, button { width: 100%; font-size: 1rem; padding: 12px; border-radius: 10px; border: 0; box-sizing: border-box; margin-bottom: 10px; }
-  textarea { background: #231b38; color: inherit; min-height: 90px; }
-  select { background: #231b38; color: inherit; }
-  button { background: #ff4f81; color: white; font-weight: 600; }
-  button:disabled { opacity: .5; }
-  .card { background: #231b38; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-  .card h3 { margin: 0 0 4px; } .meta { opacity: .7; font-size: .85rem; margin-bottom: 8px; }
-  .card button { background: #4a3d73; width: auto; padding: 8px 14px; margin: 8px 0 0; }
-  .poster { position: relative; margin-top: 10px; } .poster img { width: 100%; border-radius: 10px; }
-  .poster span { position: absolute; top: 5%; left: 0; right: 0; text-align: center; font-size: 1.8rem;
-                 font-weight: 800; text-shadow: 0 2px 6px #000; padding: 0 12px; }
-  .note { font-style: italic; margin: 12px 0; } .err { color: #ff9aa2; }
+  :root { color-scheme: dark; --pink: #ff4f81; --violet: #7c5cff; --card: #231b38; --ink: #f3eefc; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; color: var(--ink); min-height: 100vh;
+         background: radial-gradient(900px 500px at 15% -10%, #3a1f6e 0%, transparent 60%),
+                     radial-gradient(800px 500px at 100% 0%, #6e1f4d 0%, transparent 55%), #120e1c; }
+  main { max-width: 680px; margin: 0 auto; padding: 20px 16px 48px; }
+  .hero { text-align: center; padding: 18px 0 8px; }
+  .logo { font-size: 3rem; display: inline-block; animation: bob 3s ease-in-out infinite; }
+  h1 { margin: 4px 0 6px; font-size: 2.1rem; letter-spacing: -.5px;
+       background: linear-gradient(90deg, #ff9ac1, var(--pink), #b69cff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { opacity: .75; margin: 0 0 18px; }
+  .panel { background: rgba(35,27,56,.75); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.08);
+           border-radius: 18px; padding: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip, .seg button { font: inherit; cursor: pointer; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05);
+          color: var(--ink); border-radius: 999px; padding: 7px 13px; font-size: .9rem; transition: transform .12s, background .12s; }
+  .chip:hover { transform: translateY(-2px) scale(1.04); background: rgba(255,79,129,.25); }
+  textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; font-size: 1rem; padding: 12px; border-radius: 12px;
+             border: 1px solid rgba(255,255,255,.12); background: #1a1429; color: inherit; outline: none; }
+  textarea:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255,79,129,.25); }
+  .count { text-align: right; font-size: .75rem; opacity: .5; margin: 2px 2px 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
+  .seg { display: inline-flex; background: rgba(0,0,0,.25); border-radius: 999px; padding: 3px; }
+  .seg button { border: 0; background: transparent; padding: 7px 14px; }
+  .seg button.on { background: linear-gradient(135deg, var(--pink), var(--violet)); font-weight: 600; }
+  .actions { display: flex; gap: 10px; }
+  .go { flex: 1; font: inherit; font-weight: 700; font-size: 1.05rem; padding: 14px; border: 0; border-radius: 14px; cursor: pointer; color: #fff;
+        background: linear-gradient(135deg, var(--pink), var(--violet)); box-shadow: 0 6px 22px rgba(255,79,129,.4); transition: transform .12s; }
+  .go:hover:not(:disabled) { transform: translateY(-2px); } .go:disabled { opacity: .6; cursor: wait; }
+  .surprise { font: inherit; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: var(--ink); cursor: pointer; }
+  .surprise:hover { background: rgba(255,255,255,.08); }
+  #out { margin-top: 20px; }
+  .card { position: relative; display: flex; gap: 14px; background: var(--card); border: 1px solid rgba(255,255,255,.07); border-radius: 16px;
+          padding: 16px; margin-bottom: 14px; overflow: hidden; opacity: 0; transform: translateY(16px); animation: rise .5s forwards; }
+  .card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: linear-gradient(var(--pink), var(--violet)); }
+  .rank { font-size: 2.4rem; font-weight: 900; line-height: 1; min-width: 34px; color: transparent; -webkit-text-stroke: 1.5px var(--pink); }
+  .body { flex: 1; min-width: 0; }
+  .card h3 { margin: 0 0 6px; font-size: 1.2rem; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .badge { font-size: .74rem; padding: 3px 9px; border-radius: 999px; background: rgba(124,92,255,.25); border: 1px solid rgba(124,92,255,.5); }
+  .badge.pink { background: rgba(255,79,129,.2); border-color: rgba(255,79,129,.5); }
+  .why { opacity: .92; line-height: 1.45; }
+  .card button.poster-btn { font: inherit; margin-top: 10px; padding: 8px 14px; border-radius: 10px; border: 0; cursor: pointer; background: #4a3d73; color: #fff; }
+  .card button.poster-btn:hover:not(:disabled) { background: #5d4d92; }
+  .poster { position: relative; margin-top: 12px; } .poster img { width: 100%; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+  .note { font-style: italic; margin: 14px 4px; opacity: .85; } .err { color: #ff9aa2; }
+  .skel { height: 96px; border-radius: 16px; margin-bottom: 14px; background: linear-gradient(100deg, #231b38 30%, #33284f 50%, #231b38 70%);
+          background-size: 200% 100%; animation: shimmer 1.2s infinite; }
+  .status { text-align: center; opacity: .8; margin: 4px 0 14px; }
+  footer { text-align: center; font-size: .75rem; opacity: .45; margin-top: 28px; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes bob { 50% { transform: translateY(-6px) rotate(-4deg); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } .card { opacity: 1; transform: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>BingeBot: what should I watch tonight?</h1>
-  <textarea id="msg" maxlength="500" placeholder="exam week, brain fried, want something light under 45 mins, Hindi or English"></textarea>
-  <select id="language">
-    <option value="any">Hindi or English</option>
-    <option value="hindi">Hindi</option>
-    <option value="english">English</option>
-  </select>
-  <select id="kind">
-    <option value="any">Shows and movies</option>
-    <option value="tv">TV shows</option>
-    <option value="movie">Movies</option>
-  </select>
-  <select id="persona">
-    <option value="critic">Film critic</option>
-    <option value="aunty">Your desi aunty</option>
-    <option value="roast">Roast my history</option>
-  </select>
-  <button id="go">Find my show</button>
+  <div class="hero">
+    <div class="logo">🍿</div>
+    <h1>BingeBot</h1>
+    <p class="tag">Tell me your mood. I'll find tonight's watch.</p>
+  </div>
+  <div class="panel">
+    <div class="chips" id="chips"></div>
+    <textarea id="msg" maxlength="500" placeholder="long day, brain fried, want something light under 45 mins, Hindi or English"></textarea>
+    <div class="count"><span id="n">0</span>/500</div>
+    <div class="row">
+      <div class="seg" id="language" data-value="any" role="group" aria-label="Language">
+        <button data-v="any" class="on">Any language</button><button data-v="hindi">Hindi</button><button data-v="english">English</button>
+      </div>
+      <div class="seg" id="kind" data-value="any" role="group" aria-label="Kind">
+        <button data-v="any" class="on">Both</button><button data-v="tv">TV shows</button><button data-v="movie">Movies</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="go" id="go">Find my show</button>
+      <button class="surprise" id="surprise" title="Pick a random mood">🎲 Surprise me</button>
+    </div>
+  </div>
   <div id="out"></div>
+  <footer>Data from TMDB / JustWatch · Made with Amazon Bedrock</footer>
 </main>
 <script src="config.js"></script>
 <script>
-const out = document.getElementById("out"), go = document.getElementById("go");
+const DEMO = new URLSearchParams(location.search).has("demo");
+const out = document.getElementById("out"), go = document.getElementById("go"), msg = document.getElementById("msg");
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
+const MOODS = [
+  ["😮‍💨 Brain fried", "long day, brain fried, want something light under 45 mins"],
+  ["🥹 Sad but hopeful", "sad but hopeful, something that heals"],
+  ["😂 Need a laugh", "something that makes me laugh out loud, short episodes"],
+  ["😱 Edge of my seat", "gripping thriller I can binge this weekend"],
+  ["💕 Cozy romance", "cozy, sweet romance, feel-good"],
+  ["🚀 Mind-bending", "mind-bending sci-fi that makes me think"],
+];
+const chips = document.getElementById("chips");
+for (const [label, text] of MOODS) {
+  const c = el("button", label, "chip"); c.type = "button";
+  c.onclick = () => { msg.value = text; count(); msg.focus(); };
+  chips.append(c);
+}
+document.getElementById("surprise").onclick = () => {
+  msg.value = MOODS[Math.floor(Math.random() * MOODS.length)][1]; count(); go.click();
+};
+const count = () => { document.getElementById("n").textContent = msg.value.length; };
+msg.addEventListener("input", count);
+msg.addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); });
+for (const seg of document.querySelectorAll(".seg")) {
+  seg.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    seg.dataset.value = b.dataset.v;
+    for (const x of seg.children) x.classList.toggle("on", x === b);
+  };
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function api(path, body) {
+  if (DEMO) return demo(path, body);
   const r = await fetch(window.BINGEBOT_API + path, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || "request failed");
   return data;
 }
+// ?demo shows the page with sample data and no backend, for previews.
+async function demo(path, body) {
+  await sleep(900);
+  if (path === "recommend") return { picks: [
+    { title: "Panchayat", why: "A gentle, funny story about a city grad in a village office. Short episodes and no stress.", kind: "tv", episode_minutes: 35, language: "Hindi", platform: "Prime Video" },
+    { title: "Ted Lasso", why: "Relentless optimism that makes a rough day feel lighter.", kind: "tv", episode_minutes: 30, language: "English", platform: "Apple TV+" },
+    { title: "Gullak", why: "Warm, small-town family chaos in 25-minute bites.", kind: "tv", episode_minutes: 25, language: "Hindi", platform: "SonyLIV" } ],
+    commentary: "Start with Panchayat. It is the easiest first episode of the three." };
+  const t = body.title.replace(/[<>&]/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4f81"/><stop offset="1" stop-color="#3b1f8f"/></linearGradient></defs><rect width="400" height="560" fill="url(#g)"/><circle cx="300" cy="150" r="90" fill="#ffffff22"/><text x="200" y="300" text-anchor="middle" font-family="sans-serif" font-size="44" font-weight="800" fill="#fff">${t}</text></svg>`;
+  return { mime: "image/svg+xml", image_base64: btoa(svg) };
+}
 
+const WAIT = ["Reading your mood...", "Scanning what's on Netflix India...", "Picking three that fit...", "Almost there..."];
 go.onclick = async () => {
-  const message = document.getElementById("msg").value.trim();
-  if (!message) return;
+  const message = msg.value.trim();
+  if (!message) { msg.focus(); return; }
   go.disabled = true; go.textContent = "Thinking..."; out.replaceChildren();
+  const status = el("p", WAIT[0], "status");
+  out.append(status, el("div", null, "skel"), el("div", null, "skel"), el("div", null, "skel"));
+  let i = 0; const timer = setInterval(() => { status.textContent = WAIT[++i % WAIT.length]; }, 1800);
   try {
-    const d = await api("recommend", { message, persona: document.getElementById("persona").value, kind: document.getElementById("kind").value, language: document.getElementById("language").value });
+    const d = await api("recommend", { message, kind: document.getElementById("kind").dataset.value, language: document.getElementById("language").dataset.value });
+    out.replaceChildren();
     if (d.blocked) { out.append(el("p", d.message, "note")); return; }
-    for (const p of d.picks) {
-      const card = el("div", null, "card");
-      card.append(el("h3", p.title), el("div", `${p.language} · ${p.episode_minutes} min${p.kind === "movie" ? "" : "/ep"} · ${p.platform} (sample)`, "meta"), el("div", p.why));
-      const btn = el("button", "Make poster");
+    d.picks.forEach((p, n) => {
+      const card = el("div", null, "card"); card.style.animationDelay = `${n * 120}ms`;
+      const badges = el("div", null, "badges");
+      badges.append(el("span", p.language, "badge"), el("span", p.kind === "movie" ? "Movie" : "TV", "badge"),
+        el("span", `${p.episode_minutes} min${p.kind === "movie" ? "" : "/ep"}`, "badge pink"), el("span", p.platform, "badge"));
+      const body = el("div", null, "body");
+      const btn = el("button", "🎨 Make poster", "poster-btn"); btn.type = "button";
       const slot = el("div");
       btn.onclick = async () => {
         btn.disabled = true; btn.textContent = "Painting...";
         try {
           const img = await api("poster", { title: p.title });
           const box = el("div", null, "poster"), im = new Image();
-          im.src = "data:image/png;base64," + img.image_base64;
-          box.append(im, el("span", p.title)); slot.replaceChildren(box); btn.remove();
-        } catch (e) { btn.disabled = false; btn.textContent = "Make poster"; slot.replaceChildren(el("div", e.message, "err")); }
+          im.alt = `Poster for ${p.title}`;
+          im.src = "data:" + (img.mime || "image/png") + ";base64," + img.image_base64;
+          box.append(im); slot.replaceChildren(box); btn.remove();
+        } catch (e) { btn.disabled = false; btn.textContent = "🎨 Make poster"; slot.replaceChildren(el("div", e.message, "err")); }
       };
-      card.append(btn, slot); out.append(card);
-    }
+      body.append(el("h3", p.title), badges, el("div", p.why, "why"), btn, slot);
+      card.append(el("div", String(n + 1), "rank"), body); out.append(card);
+    });
     if (d.commentary) out.append(el("p", d.commentary, "note"));
-  } catch (e) { out.append(el("p", e.message, "err")); }
-  finally { go.disabled = false; go.textContent = "Find my show"; }
+  } catch (e) { out.replaceChildren(el("p", e.message, "err")); }
+  finally { clearInterval(timer); go.disabled = false; go.textContent = "Find my show"; }
 };
+if (DEMO && new URLSearchParams(location.search).has("run")) { msg.value = MOODS[0][1]; count(); go.click(); }
 </script>
 </body>
 </html>

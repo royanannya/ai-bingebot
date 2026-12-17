@@ -12,6 +12,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -212,6 +213,17 @@ def _search(title):
             if r.get("media_type") in ("tv", "movie")]
 
 
+def search(query, kind=None, limit=5):
+    """Plain TMDB title search. Returns a list of dicts: title, kind, year, language, rating, overview."""
+    path = {"tv": "/search/tv", "movie": "/search/movie"}.get(kind)
+    if path:
+        results = [{**r, "media_type": kind} for r in _get(path, query=query, language="en-US").get("results", [])]
+    else:
+        results = _search(query)
+    return [{"title": r.get("name") or r.get("title"), "kind": r["media_type"],
+             "year": (r.get("first_air_date") or r.get("release_date") or "")[:4],
+             "language": _language(r.get("original_language") or ""), "rating": round(r.get("vote_average") or 0, 1),
+             "overview": (r.get("overview") or "").strip()} for r in results[:limit]]
 def _providers(kind, tmdb_id, region):
     data = _get(f"/{kind}/{tmdb_id}/watch/providers").get("results", {}).get(region, {})
     return [p["provider_name"] for p in data.get("flatrate", [])]
@@ -230,6 +242,18 @@ def lookup_title(title, normalize, region="IN"):
     return None
 
 
+def _norm(title):
+    return re.sub(r"[^a-z0-9]+", " ", title.lower().replace("'", "")).strip()
+def require_key():
+    """Raise TMDBError with a clear message when no TMDB key is set (live-only levels call this)."""
+    if not available():
+        raise TMDBError("Set TMDB_API_KEY (free key from themoviedb.org, Settings > API). This level reads TMDB live.")
+def find_title(title, region="IN"):
+    """Live exact-title lookup on TMDB (case and punctuation ignored). Returns the full row or None."""
+    require_key()
+    if not (title or "").strip():
+        return None
+    return lookup_title(title, _norm, region)
 def popular_on_netflix(region="IN", limit=5):
     """Titles currently most popular on Netflix in `region` (TMDB popularity, not a viewing chart)."""
     out = []

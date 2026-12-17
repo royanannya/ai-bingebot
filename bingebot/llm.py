@@ -22,14 +22,26 @@ class Reply:
     stop_reason: str = ""
 
 
-def chat(user, system="", temperature=0.7, max_tokens=900, guardrail=None, model_id=None):
+def _content(user, guarded, guardrail):
+    if guarded is None:
+        return [{"text": user}]
+    if guardrail:
+        return [{"text": user}, {"guardContent": {"text": {"text": guarded}}}]
+    return [{"text": f"{user}{guarded}"}]
+
+
+def chat(user, system="", temperature=0.7, max_tokens=900, guardrail=None, model_id=None, guarded=None):
     """Send one user message and return a Reply.
 
     guardrail: {"id": ..., "version": ...} or None for no guardrail.
+    guarded: the untrusted part of the message (what the viewer typed), sent after `user`.
+      With a guardrail, only this text is checked on the way in, so trusted context such as
+      catalogue synopses (crime plots, legal dramas) can't trip the input filters.
+      The model's reply is still checked in full.
     """
     kwargs = {
         "modelId": model_id or config.MODEL_ID,
-        "messages": [{"role": "user", "content": [{"text": user}]}],
+        "messages": [{"role": "user", "content": _content(user, guarded, guardrail)}],
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
     }
     if system:

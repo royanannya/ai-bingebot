@@ -1,4 +1,4 @@
-"""Embeddings and semantic search, in plain Python so students can read every line."""
+"""Embeddings and semantic search, in plain Python so anyone can read every line."""
 import json
 import logging
 import math
@@ -101,15 +101,20 @@ def live_search(query, k=5, max_minutes=None, languages=None, embedder=embed, ki
     return results
 
 
-def search(query, k=5, max_minutes=None, languages=None, embedder=embed, index=None, kind=None):
+def search(query, k=5, max_minutes=None, languages=None, embedder=embed, index=None, kind=None, live_only=False):
     """Find the k shows closest in meaning to `query`.
 
     With TMDB_API_KEY set this searches TMDB live (see live_search). Otherwise, or if TMDB
     is unreachable, it searches the local catalogue.
+    live_only=True skips the local catalogue entirely and raises TMDBError if TMDB cannot be reached.
     Filters: max_minutes (episode or film length), languages (list) and kind ('tv', 'movie' or None for both).
     Returns a list of (score, show) sorted best first.
     """
     kind = catalogue.normalize_kind(kind)
+    if live_only:  # no local catalogue and no fallback: TMDB errors propagate
+        from . import tmdb
+        tmdb.require_key()
+        return live_search(query, k, max_minutes, languages, embedder, kind)
     if index is None and config.live_tmdb():
         from . import tmdb
         try:

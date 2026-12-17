@@ -1,8 +1,7 @@
 """Retrieval-augmented recommendations: look in the catalogue first, then answer from it."""
-import json
 import re
 
-from . import catalogue, config, embeddings, llm, personas
+from . import catalogue, embeddings, llm, structured
 
 MAX_INPUT_CHARS = 500
 
@@ -10,7 +9,7 @@ MAX_INPUT_CHARS = 500
 def extract_constraints(message, guardrail=None):
     """Ask the model to split a message into {mood, max_minutes, languages}."""
     system = (
-        "Extract search constraints from a student's message. Reply with ONLY JSON: "
+        "Extract search constraints from a viewer's message. Reply with ONLY JSON: "
         '{"mood": "<the feeling/genre wishes, in a short phrase>", '
         '"max_minutes": <integer episode length limit or null>, '
         '"languages": [<language names mentioned, e.g. "Hindi","English">] }'
@@ -19,7 +18,7 @@ def extract_constraints(message, guardrail=None):
         reply = llm.chat(message, system=system, temperature=0.0, max_tokens=200, guardrail=guardrail)
         if reply.blocked:
             raise ValueError("blocked")
-        data = personas.parse_json(reply.text)
+        data = structured.parse_json(reply.text)
         mm = data.get("max_minutes")
         return {
             "mood": str(data.get("mood") or message),
@@ -41,7 +40,7 @@ def format_context(hits):
     return "\n".join(f"- {catalogue.document(show)}" for _, show in hits)
 
 
-def recommend(message, persona="critic", history=None, guardrail=None, k=6, temperature=0.7, kind=None, languages=None):
+def recommend(message, guardrail=None, k=6, temperature=0.7, kind=None, languages=None):
     """Full pipeline. Returns {"picks": [...], "commentary": str, "constraints": {...}}.
 
     Picks whose title is not in the catalogue are dropped, so a made-up show can never reach the user.
@@ -60,18 +59,15 @@ def recommend(message, persona="critic", history=None, guardrail=None, k=6, temp
 
     if (kind or languages) and not hits:
         raise ValueError(f"No {catalogue.noun(kind, languages)} found in the catalogue.")
-    prompt = f"CATALOGUE:\n{format_context(hits)}\n\nSTUDENT SAYS: {message}"
-    if persona == "roast":
-        hist = history or json.loads((config.DATA_DIR / "watch_history.json").read_text())
-        lines = [f"- {h['title']}: {h['note']}" if isinstance(h, dict) else f"- {h}" for h in hist]
-        prompt += "\n\nWATCH HISTORY:\n" + "\n".join(lines[:15])
+    prompt = f"CATALOGUE:\n{format_context(hits)}\n\n"
+    viewer = f"VIEWER SAYS: {message}"  # untrusted: the only input the guardrail checks
 
-    reply = llm.chat(prompt, system=personas.build_system(persona), temperature=temperature,
-                     guardrail=guardrail)
+    reply = llm.chat(prompt, system=structured.build_system(), temperature=temperature,
+                     guardrail=guardrail, guarded=viewer)
     if reply.blocked:
         return {"blocked": True, "message": reply.text, "picks": [], "commentary": ""}
 
-    data = personas.validate(personas.parse_json(reply.text))
+    data = structured.validate(structured.parse_json(reply.text))
     real = []
     for p in data["picks"]:
         show = catalogue.find(p["title"])
