@@ -220,5 +220,61 @@ class HandlerTests(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(body))
 
 
+class FakeTable:
+    """Just enough of a DynamoDB Table for the passcode logic."""
+    def __init__(self):
+        self.item = None
+
+    def put_item(self, Item):
+        self.item = dict(Item)
+
+    def get_item(self, Key, ConsistentRead=False):
+        return {"Item": dict(self.item)} if self.item else {}
+
+    def update_item(self, **kw):
+        self.item["fails"] += 1
+        return {"Attributes": {"fails": self.item["fails"]}}
+
+    def delete_item(self, Key):
+        self.item = None
+
+
+class PasscodeTests(unittest.TestCase):
+    def setUp(self):
+        from bingebot import stats
+        self.stats, self.table = stats, FakeTable()
+        patcher = mock.patch.object(stats, "_tbl", return_value=self.table)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_right_code_works_and_ignores_case_and_dash(self):
+        code, _ = self.stats.mint_passcode(10)
+        self.assertTrue(self.stats.verify(code))
+        self.assertTrue(self.stats.verify(code.lower().replace("-", " ")))
+
+    def test_wrong_empty_and_expired_codes_fail(self):
+        code, _ = self.stats.mint_passcode(10)
+        self.assertFalse(self.stats.verify("AAAA-AAAA"))
+        self.assertFalse(self.stats.verify(""))
+        self.table.item["expires"] = 1
+        self.assertFalse(self.stats.verify(code))
+
+    def test_five_wrong_guesses_burn_the_passcode(self):
+        code, _ = self.stats.mint_passcode(10)
+        for _ in range(5):
+            self.assertFalse(self.stats.verify("AAAA-AAAA"))
+        self.assertIsNone(self.table.item)
+        self.assertFalse(self.stats.verify(code))
+
+    def test_stats_endpoint_needs_passcode(self):
+        with mock.patch.object(handler.stats, "verify", return_value=False):
+            code, _ = HandlerTests.call(self, "POST", "/prod/stats", {"passcode": "x"})
+        self.assertEqual(code, 401)
+        with mock.patch.object(handler.stats, "verify", return_value=True), \
+             mock.patch.object(handler.stats, "summary", return_value={"days": []}):
+            code, body = HandlerTests.call(self, "POST", "/prod/stats", {"passcode": "x"})
+        self.assertEqual((code, body), (200, {"days": []}))
+
+
 if __name__ == "__main__":
     unittest.main()

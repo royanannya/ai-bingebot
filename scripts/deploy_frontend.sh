@@ -16,7 +16,7 @@ if [ -z "$APP_ID" ]; then
 fi
 
 rm -f frontend.zip
-(cd frontend && zip -qr ../frontend.zip index.html config.js)
+(cd frontend && zip -qr ../frontend.zip index.html dashboard.html config.js)
 read -r JOB_ID UPLOAD_URL < <(aws amplify create-deployment --app-id "$APP_ID" --branch-name main \
   --query '[jobId,zipUploadUrl]' --output text)
 curl -sS -T frontend.zip "$UPLOAD_URL" >/dev/null

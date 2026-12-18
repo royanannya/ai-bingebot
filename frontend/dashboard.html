@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>BingeBot dashboard</title>
+<style>
+  :root { color-scheme: dark; --pink: #ff4f81; --violet: #7c5cff; --card: #231b38; --ink: #f3eefc; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; color: var(--ink); min-height: 100vh;
+         background: radial-gradient(900px 500px at 10% -10%, #2c1f6e 0%, transparent 60%),
+                     radial-gradient(800px 500px at 100% 0%, #6e1f4d 0%, transparent 55%), #120e1c; }
+  main { max-width: 900px; margin: 0 auto; padding: 22px 16px 48px; }
+  h1 { margin: 0; font-size: 1.6rem; background: linear-gradient(90deg, #ff9ac1, var(--pink), #b69cff);
+       -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 10px; }
+  .muted { opacity: .6; font-size: .85rem; }
+  .panel, .tile { background: rgba(35,27,56,.8); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 16px; }
+  .gate { max-width: 380px; margin: 14vh auto 0; text-align: center; }
+  .gate .lock { font-size: 2.6rem; }
+  input { width: 100%; font: inherit; font-size: 1.4rem; letter-spacing: .25em; text-align: center; text-transform: uppercase;
+          padding: 12px; margin: 14px 0 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: #1a1429; color: inherit; outline: none; }
+  input:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255,79,129,.25); }
+  button { font: inherit; cursor: pointer; border: 0; color: #fff; border-radius: 12px; padding: 12px 18px; font-weight: 600;
+           background: linear-gradient(135deg, var(--pink), var(--violet)); }
+  button.ghost { background: transparent; border: 1px solid rgba(255,255,255,.2); font-weight: 400; padding: 8px 14px; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .err { color: #ff9aa2; min-height: 1.4em; margin: 8px 0 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tile .n { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+  .tile .l { opacity: .65; font-size: .82rem; margin-top: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; opacity: .9; }
+  .bars { display: flex; align-items: flex-end; gap: 5px; height: 150px; margin-top: 30px; }
+  .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; position: relative; }
+  .bar i { display: block; border-radius: 5px 5px 0 0; background: linear-gradient(var(--pink), var(--violet)); min-height: 2px; transition: height .6s; }
+  .bar span { position: absolute; top: -16px; width: 100%; text-align: center; font-size: .65rem; opacity: .7; }
+  .days { display: flex; gap: 5px; margin-top: 6px; font-size: .62rem; opacity: .55; }
+  .days div { flex: 1; text-align: center; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: .92rem; }
+  .row .name { width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .track { flex: 1; height: 10px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .row .fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--pink), var(--violet)); transition: width .6s; }
+  .row .v { width: 34px; text-align: right; opacity: .8; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <section id="gate" class="panel gate">
+    <div class="lock">🔒</div>
+    <h1>BingeBot dashboard</h1>
+    <p class="muted">Enter the temporary passcode.</p>
+    <form id="form" autocomplete="off">
+      <input id="code" maxlength="12" placeholder="XXXX-XXXX" aria-label="Passcode" autofocus>
+      <button id="enter" type="submit" style="width:100%">Unlock</button>
+    </form>
+    <p class="err" id="err" role="alert"></p>
+  </section>
+
+  <section id="dash" class="hidden">
+    <header>
+      <div><h1>🍿 BingeBot dashboard</h1><div class="muted" id="stamp"></div></div>
+      <button class="ghost" id="lock">Lock</button>
+    </header>
+    <div class="tiles" id="tiles"></div>
+    <div class="panel" style="margin-bottom:14px"><h2>Requests per day (last 14 days, UTC)</h2><div class="bars" id="bars"></div><div class="days" id="days"></div></div>
+    <div class="grid">
+      <div class="panel"><h2>Top recommended titles</h2><div id="titles"></div></div>
+      <div class="panel"><h2>What people asked for</h2><div id="mix"></div></div>
+    </div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script>
+const DEMO = new URLSearchParams(location.search).has("demo");
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+let passcode = "", timer = null;  // kept in memory only: a refresh locks the page again
+
+async function fetchStats(code) {
+  if (DEMO) return demoData(code);
+  const r = await fetch(window.BINGEBOT_API + "stats", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ passcode: code }) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || "request failed"); e.status = r.status; throw e; }
+  return data;
+}
+function demoData(code) {
+  if (code.replace(/[^A-Z0-9]/gi, "").toUpperCase() !== "DEMO1234") { const e = new Error("invalid or expired passcode"); e.status = 401; throw e; }
+  const days = [], v = [4, 9, 12, 7, 20, 31, 18, 25, 40, 36, 22, 48, 61, 55];
+  for (let i = 0; i < 14; i++) { const d = new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10);
+    days.push({ day: d, recommend: v[i], poster: Math.round(v[i] * .45) }); }
+  return { days, avg_ms: 3120, generated: new Date().toISOString(), top_titles: [
+    { title: "Panchayat", n: 41 }, { title: "Ted Lasso", n: 33 }, { title: "Gullak", n: 27 }, { title: "Kota Factory", n: 19 }, { title: "Schitt's Creek", n: 14 } ],
+    total: { recommend: 360, poster: 162, blocked: 11, error: 3, kind_any: 210, kind_tv: 110, kind_movie: 40, lang_any: 190, lang_hindi: 95, lang_english: 75 } };
+}
+
+function tile(n, label) { const t = el("div", null, "tile"); t.append(el("div", n, "n"), el("div", label, "l")); return t; }
+function rows(host, items) {
+  host.replaceChildren();
+  const max = Math.max(1, ...items.map(i => i.n));
+  if (!items.length) host.append(el("p", "Nothing yet.", "muted"));
+  for (const i of items) {
+    const row = el("div", null, "row"), fill = el("div", null, "fill"), track = el("div", null, "track");
+    fill.style.width = (i.n / max * 100) + "%"; track.append(fill);
+    row.append(el("div", i.name, "name"), track, el("div", String(i.n), "v")); host.append(row);
+  }
+}
+function render(d) {
+  const t = d.total || {};
+  $("tiles").replaceChildren(tile(t.recommend || 0, "Recommendations"), tile(t.poster || 0, "Posters made"),
+    tile(t.blocked || 0, "Blocked by guardrail"), tile(t.error || 0, "Errors"), tile((d.avg_ms / 1000).toFixed(1) + " s", "Avg response"));
+  const per = d.days.map(x => (x.recommend || 0) + (x.poster || 0)), max = Math.max(1, ...per);
+  $("bars").replaceChildren(); $("days").replaceChildren();
+  d.days.forEach((x, i) => {
+    const b = el("div", null, "bar"), bar = el("i"); bar.style.height = (per[i] / max * 88) + "%";
+    b.title = `${x.day}: ${x.recommend || 0} recommendations, ${x.poster || 0} posters`;
+    b.append(el("span", per[i] || ""), bar); $("bars").append(b); $("days").append(el("div", x.day.slice(8)));
+  });
+  rows($("titles"), d.top_titles.map(x => ({ name: x.title, n: x.n })));
+  const mix = [["Any language", "lang_any"], ["Hindi", "lang_hindi"], ["English", "lang_english"], ["Shows and movies", "kind_any"], ["TV only", "kind_tv"], ["Movies only", "kind_movie"]];
+  rows($("mix"), mix.map(([name, k]) => ({ name, n: t[k] || 0 })));
+  $("stamp").textContent = "Updated " + new Date(d.generated).toLocaleTimeString() + " · refreshes every 30 s";
+}
+function lock(message) {
+  clearInterval(timer); passcode = ""; $("code").value = "";
+  $("dash").classList.add("hidden"); $("gate").classList.remove("hidden"); $("err").textContent = message || "";
+}
+async function refresh() {
+  try { render(await fetchStats(passcode)); }
+  catch (e) { lock(e.status === 401 ? "Passcode expired. Ask for a new one." : e.message); }
+}
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const code = $("code").value.trim(); if (!code) return;
+  $("enter").disabled = true; $("err").textContent = "";
+  try {
+    const d = await fetchStats(code);
+    passcode = code; $("gate").classList.add("hidden"); $("dash").classList.remove("hidden"); render(d);
+    timer = setInterval(refresh, 30000);
+  } catch (e) { $("err").textContent = e.status === 401 ? "Wrong or expired passcode." : e.message; }
+  finally { $("enter").disabled = false; }
+};
+$("lock").onclick = () => lock("Locked.");
+if (DEMO && new URLSearchParams(location.search).has("run")) { $("code").value = "DEMO-1234"; $("form").requestSubmit(); }
+</script>
+</body>
+</html>

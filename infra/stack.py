@@ -4,6 +4,7 @@ from pathlib import Path
 
 import aws_cdk as cdk
 from aws_cdk import aws_apigateway as apigw
+from aws_cdk import aws_dynamodb as ddb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as _lambda
 from constructs import Construct
@@ -26,6 +27,17 @@ class BingeBotStack(cdk.Stack):
             env["BINGEBOT_GUARDRAIL_ID"] = gr["id"]
             env["BINGEBOT_GUARDRAIL_VERSION"] = gr["version"]
 
+        # Usage counters and the temporary dashboard passcode. Counts only, never viewer text.
+        table = ddb.Table(
+            self, "StatsTable",
+            partition_key=ddb.Attribute(name="pk", type=ddb.AttributeType.STRING),
+            sort_key=ddb.Attribute(name="sk", type=ddb.AttributeType.STRING),
+            billing_mode=ddb.BillingMode.PAY_PER_REQUEST,
+            time_to_live_attribute="ttl",
+            removal_policy=cdk.RemovalPolicy.DESTROY,
+        )
+        env["BINGEBOT_TABLE"] = table.table_name
+
         fn = _lambda.Function(
             self, "ApiFunction",
             runtime=_lambda.Runtime.PYTHON_3_12,
@@ -36,6 +48,7 @@ class BingeBotStack(cdk.Stack):
             memory_size=512,
             environment=env,
         )
+        table.grant_read_write_data(fn)
         # Workshop-wide resource scope: Nova uses cross-region inference profiles, which span several ARNs.
         fn.add_to_role_policy(iam.PolicyStatement(
             actions=["bedrock:InvokeModel", "bedrock:ApplyGuardrail"], resources=["*"]))
@@ -50,3 +63,4 @@ class BingeBotStack(cdk.Stack):
                 throttling_rate_limit=20, throttling_burst_limit=40),
         )
         cdk.CfnOutput(self, "ApiUrl", value=api.url)
+        cdk.CfnOutput(self, "StatsTableName", value=table.table_name)
