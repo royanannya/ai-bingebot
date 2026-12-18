@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from bingebot import catalogue, config, poster, rag, stats, tmdb
+from bingebot import agent, catalogue, config, poster, stats, tmdb
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -50,8 +50,9 @@ def handler(event, context=None):
                 languages = catalogue.normalize_languages(body.get("language"))
             except ValueError as e:
                 return _resp(400, {"error": str(e)})
-            result = rag.recommend(str(body["message"]), kind=kind, languages=languages,
-                                   guardrail=config.guardrail_config())
+            # The level 5 Strands agent: it searches with its tool, then answers as structured output.
+            result = agent.recommend(str(body["message"]), kind=kind, languages=languages,
+                                     guardrail=config.guardrail_config())
             stats.record("recommend", ms(), kind=kind, languages=languages, blocked=bool(result.get("blocked")),
                          titles=[p["title"] for p in result.get("picks", [])])
             return _resp(200, result)

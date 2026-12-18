@@ -1,0 +1,3 @@
+# Lambda layer for the API: the Strands agent and what it needs.
+# Built by infra/stack.py at deploy time for Linux x86_64, Python 3.12.
+strands-agents==1.70.0

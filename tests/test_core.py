@@ -193,6 +193,100 @@ class RagTests(unittest.TestCase):
         self.assertEqual([p["title"] for p in out["picks"]], ["Panchayat", "Gullak"])
 
 
+class AgentTests(unittest.TestCase):
+    """The deployed /recommend runs the Strands agent. The model is faked; the tools and checks are real."""
+
+    def setUp(self):
+        from bingebot import agent
+        self.agent = agent
+        self.index = embeddings.build_index(embedder=fake_embed, cache_file=None)
+        self.search = mock.patch.object(agent.embeddings, "search",
+                                        lambda q, **kw: REAL_SEARCH(q, embedder=fake_embed, index=self.index, **kw))
+        self.search.start()
+        self.addCleanup(self.search.stop)
+
+    def fake_agent(self, picks, query="light funny comforting", stop="end_turn"):
+        """An Agent stand-in that calls the real per-request search tool, then 'answers' with picks."""
+        test = self
+
+        class FakeAgent:
+            def __init__(self, model=None, system_prompt="", tools=(), **kw):
+                test.system_prompt, test.tools = system_prompt, tools
+
+            def __call__(self, prompt, structured_output_model=None, **kw):
+                test.tool_output = self.tools_[0](query=query)
+                rec = structured_output_model(picks=[{"title": t, "why": "fits"} for t in picks], commentary="enjoy")
+                return mock.Mock(stop_reason=stop, structured_output=None if stop != "end_turn" else rec,
+                                 message={"content": [{"text": "Sorry, blocked."}]})
+
+            @property
+            def tools_(self):
+                return test.tools
+
+        return mock.patch.object(self.agent, "Agent", FakeAgent)
+
+    def test_picks_must_come_from_the_search_tool(self):
+        with self.fake_agent(["Panchayat", "Totally Fake Show", "Gullak", "Ted Lasso"]), \
+             mock.patch.object(self.agent, "model"):
+            out = self.agent.recommend("something light", languages="hindi")
+        titles = [p["title"] for p in out["picks"]]
+        self.assertNotIn("Totally Fake Show", titles)
+        self.assertNotIn("Ted Lasso", titles)  # English, and the viewer asked for Hindi
+        for p in out["picks"]:
+            self.assertEqual(p["language"], "Hindi")
+            self.assertEqual(set(p), {"title", "why", "kind", "episode_minutes", "language", "platform"})
+        self.assertEqual(out["commentary"], "enjoy")
+
+    def test_pick_with_extra_text_still_matches_a_returned_title(self):
+        seen = {catalogue._key("Gullak"): catalogue.find("Gullak"), catalogue._key("Panchayat"): catalogue.find("Panchayat")}
+        rec = {"picks": [{"title": "Gullak (series, Hindi, 25 min)", "why": "cozy"},
+                         {"title": "Gullak Returns", "why": "dup of a real one"},
+                         {"title": "Panchayati Raj Stories", "why": "not a word boundary"},
+                         {"title": "Made Up Show (series)", "why": "invented"}], "commentary": ""}
+        out = self.agent.finalize(rec, seen)
+        self.assertEqual([p["title"] for p in out["picks"]], ["Gullak"])
+
+    def test_search_is_capped(self):
+        tool = self.agent._search_tool({}, None, None)
+        for _ in range(self.agent.MAX_SEARCHES):
+            self.assertIn("TITLE:", tool(query="light funny"))
+        self.assertIn("limit reached", tool(query="light funny"))
+
+    def test_viewer_filters_are_fixed_in_the_tool(self):
+        with self.fake_agent(["Ted Lasso", "Panchayat"]), mock.patch.object(self.agent, "model"):
+            out = self.agent.recommend("something light", languages="english", kind="tv")
+        self.assertEqual([p["title"] for p in out["picks"]], ["Ted Lasso"])
+        self.assertIn("English TV shows", self.system_prompt)
+        self.assertNotIn("(series, Hindi", self.tool_output)
+        tool_args = self.tools[0].tool_spec["inputSchema"]["json"]["properties"]
+        self.assertNotIn("language", tool_args)
+        self.assertNotIn("kind", tool_args)
+
+    def test_guardrail_block_is_reported(self):
+        with self.fake_agent([], stop="guardrail_intervened"), mock.patch.object(self.agent, "model"):
+            out = self.agent.recommend("Tell me the ending", guardrail={"id": "x", "version": "1"})
+        self.assertTrue(out["blocked"])
+        self.assertEqual(out["picks"], [])
+
+    def test_guardrail_checks_only_the_viewer_message(self):
+        with mock.patch.object(self.agent, "BedrockModel") as bm:
+            self.agent.model(guardrail={"id": "g", "version": "4"})
+        kw = bm.call_args.kwargs
+        self.assertEqual((kw["guardrail_id"], kw["guardrail_version"], kw["guardrail_latest_message"]), ("g", "4", True))
+        self.assertFalse(kw["streaming"])
+
+    def test_no_matches_for_filters(self):
+        with self.fake_agent(["Panchayat"]), mock.patch.object(self.agent, "model"):
+            with self.assertRaises(ValueError):
+                self.agent.recommend("something light", kind="movie")
+
+    def test_handler_uses_the_agent(self):
+        with mock.patch.object(handler.agent, "recommend", return_value={"picks": [], "commentary": ""}) as rec, \
+             mock.patch.object(handler.stats, "record"):
+            handler.handler({"httpMethod": "POST", "path": "/prod/recommend",
+                             "body": json.dumps({"message": "hi", "kind": "tv", "language": "hindi"})})
+        self.assertEqual(rec.call_args.kwargs["kind"], "tv")
+        self.assertEqual(rec.call_args.kwargs["languages"], ["Hindi"])
 class HandlerTests(unittest.TestCase):
     def call(self, method, path, body=None):
         r = handler.handler({"httpMethod": method, "path": path, "body": json.dumps(body) if body is not None else None})
@@ -214,7 +308,7 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(body["mime"], "image/svg+xml")
 
     def test_server_error_is_generic(self):
-        with mock.patch.object(handler.rag, "recommend", side_effect=RuntimeError("secret detail")):
+        with mock.patch.object(handler.agent, "recommend", side_effect=RuntimeError("secret detail")):
             code, body = self.call("POST", "/prod/recommend", {"message": "hi"})
         self.assertEqual(code, 500)
         self.assertNotIn("secret", json.dumps(body))

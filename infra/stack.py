@@ -1,6 +1,10 @@
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
+
+import jsii
 
 import aws_cdk as cdk
 from aws_cdk import aws_apigateway as apigw
@@ -10,6 +14,20 @@ from aws_cdk import aws_lambda as _lambda
 from constructs import Construct
 
 ROOT = Path(__file__).resolve().parent.parent
+LAYER_DIR = Path(__file__).resolve().parent / "layer"
+# pip flags that fetch Linux wheels for the Lambda runtime, so this works on a Mac without Docker.
+PIP_FOR_LAMBDA = ["--platform", "manylinux2014_x86_64", "--implementation", "cp",
+                  "--python-version", "3.12", "--only-binary=:all:", "--quiet"]
+
+
+@jsii.implements(cdk.ILocalBundling)
+class _PipOnThisMachine:
+    """Build the layer with this machine's pip. CDK only falls back to Docker if this fails."""
+
+    def try_bundle(self, output_dir, options):
+        subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(LAYER_DIR / "requirements.txt"),
+                        "--target", f"{output_dir}/python", *PIP_FOR_LAMBDA], check=True)
+        return True
 
 
 class BingeBotStack(cdk.Stack):
@@ -38,6 +56,15 @@ class BingeBotStack(cdk.Stack):
         )
         env["BINGEBOT_TABLE"] = table.table_name
 
+        # The Strands agent behind /recommend, and its dependencies (about 100 MB unpacked).
+        deps = _lambda.LayerVersion(
+            self, "AgentDeps",
+            compatible_runtimes=[_lambda.Runtime.PYTHON_3_12],
+            code=_lambda.Code.from_asset(str(LAYER_DIR), bundling=cdk.BundlingOptions(
+                image=_lambda.Runtime.PYTHON_3_12.bundling_image,
+                local=_PipOnThisMachine(),
+                command=["bash", "-c", "pip install -r requirements.txt -t /asset-output/python"])),
+        )
         fn = _lambda.Function(
             self, "ApiFunction",
             runtime=_lambda.Runtime.PYTHON_3_12,
@@ -45,7 +72,8 @@ class BingeBotStack(cdk.Stack):
             code=_lambda.Code.from_asset(str(ROOT), exclude=["*", "!bingebot", "!bingebot/**", "!backend", "!backend/**",
                                                             "!data", "!data/**", "data/guardrail.json", "**/__pycache__"]),
             timeout=cdk.Duration.seconds(29),  # API Gateway's own limit is 29 s
-            memory_size=512,
+            memory_size=1024,  # more memory also means more CPU: the agent's cold start and loop fit in 29 s
+            layers=[deps],
             environment=env,
         )
         table.grant_read_write_data(fn)

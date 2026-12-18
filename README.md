@@ -13,7 +13,7 @@ You type a mood in plain words ("long day, brain fried, something light under 45
 | 7 | `level7_guardrails` | guardrails | Bedrock Guardrails |
 | 8 | `level8_go_live` | serverless deploy | Lambda, API Gateway, Amplify |
 
-Shared code lives in `bingebot/`. Levels 2, 3, 5 and 6 read TMDB live and need `TMDB_API_KEY`, and so does the poster endpoint in level 8. They never use the local catalogue. Levels 1 and 7 only call the model. Level 4 (RAG), and the `/recommend` endpoint that reuses it, use the 50-show catalogue in `bingebot/catalogue.py` as the fallback, with its platform names as sample data.
+Shared code lives in `bingebot/`. Levels 2, 3, 5 and 6 read TMDB live and need `TMDB_API_KEY`, and so does the poster endpoint in level 8. They never use the local catalogue. Levels 1 and 7 only call the model. Level 4 (RAG) uses the 50-show catalogue in `bingebot/catalogue.py` as the fallback, with its platform names as sample data. The deployed `/recommend` endpoint runs the level 5 Strands agent: it searches TMDB live when `TMDB_API_KEY` is set, and falls back to that catalogue otherwise.
 
 ## Setup
 
@@ -56,6 +56,7 @@ Search is live: it asks TMDB for Netflix India titles and ranks them by cosine s
 ## Level 5: AI with hands
 `python -m level5_agent.agent "What's trending, and how long is an episode of the top one?"`
 Four tools: search, where to watch, trending, episode runtime. All of them call TMDB live, so set `TMDB_API_KEY` first.
+The agent and tools live in `bingebot/agent.py`, and the deployed API runs the same agent (level 8). For each request, `agent.recommend()` fixes the viewer's kind and language inside the search tool, gets the answer back as structured output (a Pydantic model), and drops any pick a tool did not return.
 
 ## Level 6: MCP
 `python -m level6_mcp.mcp_demo "Something light in Hindi, and where can I watch it?"`
@@ -71,8 +72,8 @@ python -m level7_guardrails.guardrail_demo test     # type your own prompt; the 
 python -m level7_guardrails.guardrail_demo test --samples   # the built-in risky prompts, with and without it
 python -m level7_guardrails.guardrail_demo update   # after editing bingebot/guardrails.py: publishes a new version
 ```
-Once `data/guardrail.json` exists, `bingebot.rag` (level 8) uses it only when you pass it; the Lambda passes it automatically.
-Only the viewer's own text is checked on input (Converse `guardContent`), so catalogue synopses about crime or legal plots can't trip it. The model's reply is checked in full, except for the off-topic rule, which is input-only. Blocks: spoilers and off-topic (denied topics), sexual/violent/hate/misconduct content, prompt attacks. The INSULTS output filter is set low so roast mode still works.
+Once `data/guardrail.json` exists, the agent (`bingebot.agent.recommend`) and `bingebot.rag` use it only when you pass it; the Lambda passes it to the agent automatically.
+Only the viewer's own text is checked on input (Converse `guardContent`; the agent uses Strands' `guardrail_latest_message`), so catalogue synopses about crime or legal plots can't trip it. The model's reply is checked in full, except for the off-topic rule, which is input-only. Blocks: spoilers and off-topic (denied topics), sexual/violent/hate/misconduct content, prompt attacks. The INSULTS output filter is set low so roast mode still works.
 
 ## Level 8: Go live
 ```bash
@@ -83,11 +84,12 @@ export TMDB_API_KEY=<your key>
 python3 -m venv infra/.venv && infra/.venv/bin/pip install -r infra/requirements.txt
 export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1   # CDK otherwise uses the region in ~/.aws/config
 (cd infra && cdk bootstrap && cdk deploy --outputs-file outputs.json)   # cdk.json runs infra/.venv/bin/python
+# The deploy builds a Lambda layer with strands-agents (infra/layer/requirements.txt) using your pip and Linux wheels, so Docker is not needed. The first build downloads about 30 MB.
 # 3. Frontend on Amplify Hosting, then the QR code (run these from the repo root)
 ./scripts/deploy_frontend.sh
 python3 scripts/make_qr.py          # output/bingebot_qr.png: share it so others can open the app
 ```
 If you ran level 7 first, the guardrail is wired into the Lambda. Otherwise the API runs without one.
-The API stage is throttled to 20 requests/second (burst 40). Each recommendation makes two Bedrock calls and each poster is one short Nova Lite call, so costs rise with the number of users. Run `cd infra && cdk destroy` and `aws amplify delete-app --app-id $(cat .amplify_app_id)` afterwards.
+The API stage is throttled to 20 requests/second (burst 40). `/recommend` runs the Strands agent, so each recommendation makes two to four Bedrock calls (one or two searches, then the structured answer) and each poster is one short Nova Lite call, so costs rise with the number of users. Run `cd infra && cdk destroy` and `aws amplify delete-app --app-id $(cat .amplify_app_id)` afterwards.
 
 Security notes: the API is public and unauthenticated by design for a demo, input is capped at 500 characters, the poster endpoint only accepts titles that match TMDB exactly, and the Lambda role can invoke any Bedrock model (`Resource: *`) because Nova uses cross-region inference profiles. Tear it down when you are done.
